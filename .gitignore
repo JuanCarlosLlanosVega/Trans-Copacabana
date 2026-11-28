@@ -1,0 +1,30 @@
+
+# Dependencias de Node.js
+node_modules/
+
+# Archivos compilados
+dist/
+dist-ssr/
+
+# Archivos temporales de Firebase
+.firebase/
+firebase-debug.log
+firebase-debug.*.log
+
+# Variables de entorno
+.env
+.env.*
+
+# Archivos comprimidos
+*.zip
+
+# Archivos temporales del sistema
+.DS_Store
+Thumbs.db
+*.local
+
+# Archivos de registro
+*.log
+
+# Cobertura de pruebas
+coverage/

@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createTrips, defaultDate, isValidTravelDate, validatePassenger, seatFloor, seatPosition, journeyId, MAX_PASSENGERS} from '../src/data.js';
+test('rutas conocidas generan tres salidas',()=>{assert.equal(createTrips({origin:'La Paz',destination:'Santa Cruz de la Sierra',date:defaultDate(),passengers:1}).length,3)});
+test('rutas sin oferta generan estado vacío',()=>{assert.equal(createTrips({origin:'La Paz',destination:'Pando',date:defaultDate(),passengers:1}).length,0)});
+test('origen = destino no genera salidas',()=>{assert.equal(createTrips({origin:'La Paz',destination:'La Paz',date:defaultDate(),passengers:1}).length,0)});
+test('fecha anterior es inválida',()=>{assert.equal(isValidTravelDate('2025-01-01'),false)});
+test('pasajero válido',()=>{assert.deepEqual(validatePassenger({name:'María Rojas',ci:'6543210',phone:'71234567',email:'maria@correo.com'}),{})});
+test('datos erróneos producen mensajes',()=>{const errs=validatePassenger({name:'María',ci:'',phone:'1234',email:'maria@'});assert.equal(Object.keys(errs).length,4)});
+test('asientos se asignan al piso correcto',()=>{assert.equal(seatFloor(12),'Planta alta');assert.equal(seatFloor(33),'Planta baja');assert.equal(seatPosition(12),'Pasillo')});
+test('identidad estable de viaje',()=>{assert.equal(journeyId('La Paz','Santa Cruz','2026-12-01',0),journeyId('La Paz','Santa Cruz','2026-12-01',0))});
+test('límite de pasajeros preservado',()=>{assert.equal(MAX_PASSENGERS,6)});
