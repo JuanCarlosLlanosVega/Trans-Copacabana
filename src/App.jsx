@@ -5,6 +5,7 @@ import {
   makeBlankPassengers, maskCI, seatFloor, seatPosition, validatePassenger, remaining
 } from './data.js';
 import BusSeatMap from './BusSeatMap.jsx';
+import { analyzeBot } from './botAgent.js';
 import {
   clearDraft, completePayment, countAvailable, getDraft, getOwnHold, occupiedSeats, readConfirmed, releaseHold,
   reserveSeats, saveDraft
@@ -110,6 +111,13 @@ function Modal({title,children,onClose,label}){
 function Badge({children}){return <span className="soft-badge">{children}</span>}
 const personFields=[['name','Nombre completo','Ej. María Fernanda Rojas'],['ci','Carnet de identidad (CI)','Ej. 6543210'],['phone','Teléfono de contacto','Ej. 71234567'],['email','Correo electrónico','Ej. maria@correo.com']];
 
+const BROWSER_PAGES = [
+  'home',
+  'search',
+  'results',
+  'no-results'
+];
+
 export default function App(){
   const saved=useMemo(()=>getDraft(),[]);
   const [page,setPage]=useState(saved?.page||'home');
@@ -128,7 +136,6 @@ export default function App(){
   const [otp,setOtp]=useState('');
   const [otpTyped,setOtpTyped]=useState('');
   const [botError,setBotError]=useState('');
-  const [botVerified,setBotVerified]=useState(false);
   const [conflictSeat,setConflictSeat]=useState(null);
   const [holdUntil,setHoldUntil]=useState(saved?.holdUntil||0);
   const [now,setNow]=useState(Date.now());
@@ -140,6 +147,7 @@ export default function App(){
   const [cardError,setCardError]=useState('');
   const [qrStatus,setQrStatus]=useState('Esperando confirmación simulada');
   const searchMoments=useRef([]);
+  const fieldMoments = useRef({});
   const ownerId=useMemo(()=>{let id=sessionStorage.getItem('tc_ihc_owner');if(!id){id=crypto.randomUUID?.()||String(Date.now());sessionStorage.setItem('tc_ihc_owner',id)}return id},[]);
 
   const trips=useMemo(()=>createTrips(search),[search]);
@@ -162,9 +170,166 @@ export default function App(){
   },[]);
   useEffect(()=>{if(holdUntil && now>=holdUntil && !['success','receipt','home'].includes(page)){setHoldUntil(0);setPage('review');setSearchError('Tu reserva temporal venció. Confirma nuevamente la disponibilidad antes de pagar.')}},[now,holdUntil,page]);
 
-  function goto(next){setPage(next);setMenuOpen(false);window.scrollTo({top:0,behavior:'smooth'})}
-  function goHome(){if(hasHold)releaseHold(ownerId);clearDraft();setSearch(INITIAL_SEARCH);setTrip(null);setSeats([]);setPeople(makeBlankPassengers(1));setMethod('');setInputNotices({});setTouched({});setValidation(false);setReceipt(null);setHoldUntil(0);setModal(null);goto('home')}
-  function updateSearch(field,value){setSearch(p=>({...p,[field]:value,...(field==='origin'&&value===p.destination?{destination:''}:{})}));setSearchError('')}
+
+// Registrar la interfaz inicial en el historial
+useEffect(() => {
+  window.history.replaceState(
+      { ...window.history.state, tcPage: page },
+      ''
+  );
+}, []);
+
+// Detectar los botones Atrás y Adelante del navegador
+useEffect(() => {
+  function handlePopState(event) {
+      const previousPage = event.state?.tcPage;
+
+      if (!previousPage) return;
+
+      let nextPage = previousPage;
+
+      // Evitar ingresar directamente a etapas avanzadas
+      // sin realizar las validaciones correspondientes
+      if (!BROWSER_PAGES.includes(nextPage)) {
+          nextPage = searchReady(search)
+              ? 'results'
+              : 'search';
+      }
+
+      // Comprobar que la búsqueda continúa siendo válida
+      if (['results', 'no-results'].includes(nextPage)) {
+          if (!searchReady(search)) {
+              nextPage = 'search';
+          } else {
+              nextPage = createTrips(search).length
+                  ? 'results'
+                  : 'no-results';
+          }
+      }
+
+      // Liberar reservas pendientes al regresar
+      // desde una etapa avanzada de la compra
+      if (!BROWSER_PAGES.includes(page)) {
+          releaseHold(ownerId);
+          setHoldUntil(0);
+          setTrip(null);
+          setSeats([]);
+          setPeople(makeBlankPassengers(search.passengers || 1));
+          setMethod('');
+          setReceipt(null);
+          setValidation(false);
+          setInputNotices({});
+          setTouched({});
+          setCard({
+              name: '',
+              number: '',
+              expires: '',
+              cvv: ''
+          });
+      }
+
+      window.history.replaceState(
+          { ...event.state, tcPage: nextPage },
+          ''
+      );
+
+      setPage(nextPage);
+      setModal(null);
+      setMenuOpen(false);
+      setSearchError('');
+
+      window.scrollTo({
+          top: 0,
+          behavior: 'smooth'
+      });
+  }
+
+  window.addEventListener('popstate', handlePopState);
+
+  return () => {
+      window.removeEventListener(
+          'popstate',
+          handlePopState
+      );
+  };
+}, [page, search, ownerId]);
+
+
+
+
+
+ 
+function goto(next) {
+
+  if (next !== page) {
+
+      if (
+          BROWSER_PAGES.includes(page) ||
+          BROWSER_PAGES.includes(next)
+      ) {
+          window.history.pushState(
+              { tcPage: next },
+              ''
+          );
+      } else {
+          window.history.replaceState(
+              { tcPage: next },
+              ''
+          );
+      }
+  }
+
+  setPage(next);
+  setMenuOpen(false);
+
+  window.scrollTo({
+      top: 0,
+      behavior: 'smooth'
+  });
+}
+
+ 
+function goHome(){
+
+  // Reiniciar los registros del agente detector de bots
+  fieldMoments.current = {};
+  searchMoments.current = [];
+
+  // Conservar la lógica original del sistema
+  if(hasHold) releaseHold(ownerId);
+  clearDraft();
+  setSearch(INITIAL_SEARCH);
+  setTrip(null);
+  setSeats([]);
+  setPeople(makeBlankPassengers(1));
+  setMethod('');
+  setInputNotices({});
+  setTouched({});
+  setValidation(false);
+  setReceipt(null);
+  setHoldUntil(0);
+  setModal(null);
+  goto('home');
+}
+
+  
+function updateSearch(field, value) {
+
+  // Registrar el tiempo de interacción
+  fieldMoments.current[field] = performance.now();
+
+  // Conservar la lógica original del formulario
+  setSearch(p => ({
+      ...p,
+      [field]: value,
+      ...(field === 'origin' && value === p.destination
+          ? { destination: '' }
+          : {})
+  }));
+
+  setSearchError('');
+}
+
   function doSearch(){
     if(!searchReady(search)){setSearchError('Completa todos los campos obligatorios con valores válidos.');return}
     if(search.origin===search.destination){setSearchError('La ciudad de llegada debe ser distinta a la de partida.');return}
@@ -174,13 +339,131 @@ export default function App(){
     setHoldUntil(0);setTrip(null);setSeats([]);setPeople(makeBlankPassengers(search.passengers));setInputNotices({});setTouched({});setValidation(false);setMethod('');setSearchError('');
     goto(trips.length?'results':'no-results');
   }
-  function submitSearch(){
-    if(!searchReady(search)){setSearchError('Completa los campos obligatorios.');return}
-    const t=Date.now();searchMoments.current=[...searchMoments.current.filter(x=>t-x<15000),t];
-    if(!botVerified&&searchMoments.current.length>=4){setOtp('');setOtpTyped('');setBotError('');setModal('bot');return}
-    doSearch();
+  
+  
+// Abrir la ventana de verificación existente
+function openBotVerification() {
+
+  setOtp('');
+  setOtpTyped('');
+  setBotError('');
+  setModal('bot');
+}
+
+// Consultar al agente inteligente
+function detectBotActivity() {
+
+  const result = analyzeBot(fieldMoments.current);
+
+  console.log('Resultado del agente IA:', result);
+
+  if (result.suspicious) {
+
+      openBotVerification();
+
+      return true;
   }
-  function verifyBot(){if(!otp||otpTyped!==otp){setBotError('Código incorrecto. Usa el código de prueba que se muestra en la ventana.');return}setBotVerified(true);setModal(null);doSearch()}
+
+  return false;
+}
+
+// Simular el comportamiento de un bot
+function simulateBot() {
+
+  // Reiniciar los registros de interacción
+  fieldMoments.current = {};
+
+  // Generar una fecha válida para mañana
+  const tomorrow = new Date();
+
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  // El bot llena automáticamente los cuatro campos
+  updateSearch('origin', 'Cochabamba');
+
+  updateSearch('destination', 'Santa Cruz de la Sierra');
+
+  updateSearch('date', isoLocal(tomorrow));
+
+  updateSearch('passengers', 1);
+
+  // El agente analiza el comportamiento observado
+  const detected = detectBotActivity();
+
+  if (!detected) {
+      setSearchError(
+          'La simulación no fue clasificada como sospechosa.'
+      );
+  }
+}
+
+  
+  
+  
+function submitSearch() {
+
+  // Validación original de los campos
+  if (!searchReady(search)) {
+
+      setSearchError(
+          'Completa los campos obligatorios.'
+      );
+
+      return;
+  }
+
+  // Registrar las búsquedas realizadas
+  const t = Date.now();
+
+  searchMoments.current = [
+      ...searchMoments.current.filter(
+          x => t - x < 15000
+      ),
+      t
+  ];
+
+  // Detección mediante inteligencia artificial
+  if (detectBotActivity()) {
+      return;
+  }
+
+  // Conservar la detección original por frecuencia
+  if (searchMoments.current.length >= 4) {
+
+      openBotVerification();
+
+      return;
+  }
+
+  // Reiniciar tiempos para la siguiente búsqueda
+  fieldMoments.current = {};
+
+  // Continuar normalmente
+  doSearch();
+}
+  
+function verifyBot() {
+
+  if (!otp || otpTyped !== otp) {
+
+      setBotError(
+          'Código incorrecto. Usa el código de prueba que se muestra en la ventana.'
+      );
+
+      return;
+  }
+
+  // Reiniciar los registros del detector
+  fieldMoments.current = {};
+  searchMoments.current = [];
+
+  // Cerrar la ventana de verificación
+  setModal(null);
+
+  // Continuar con la búsqueda original
+  doSearch();
+}
+
   function chooseTrip(t){if(countAvailable(t,ownerId)<search.passengers){setSearchError('No hay suficientes asientos para la cantidad de pasajeros.');return}setTrip(t);setSeats([]);setValidation(false);goto('seats')}
   function toggleSeat(s){if(occupied.has(s))return;setSeats(p=>p.includes(s)?p.filter(x=>x!==s):p.length<search.passengers?[...p,s]:p)}
   function nextSeats(){
@@ -249,15 +532,28 @@ export default function App(){
     </div></header>
     <main className="main">
       {page==='home'&&<>
-        <section className="hero"><div><div className="eyebrow">VIAJA POR BOLIVIA</div><h1>Tu próximo viaje<br/>empieza aquí.</h1><p></p></div><div className="hero-cta"><Btn onClick={()=>goto('search')} icon={<Ticket size={18}/>}>Compre su pasaje aquí <ArrowRight size={17}/></Btn><p>Busca una salida y reserva tu lugar.</p><p>Compra en línea, a tu ritmo.</p></div></section>
-        <div className="home-cards"><Card><div className="eyebrow">ENCOMIENDAS</div><h2>¿Dónde está tu envío?</h2><p>Consulta el estado con tu número de guía.</p><Btn variant="secondary" onClick={()=>goto('encomiendas')}>Rastree su envío aquí</Btn></Card><Card><div className="eyebrow">AYUDA PARA VIAJAR</div><h2>Compra con confianza</h2><p>Revisa la guía paso a paso antes de comenzar.</p><Btn variant="secondary" onClick={()=>setModal('guide')} icon={<FileText size={16}/>}>¿Cómo realizar la compra de un pasaje?</Btn></Card></div>
+        <section className="hero"><div><div className="eyebrow">VIAJA POR BOLIVIA</div><h1>Tu próximo viaje<br/>empieza aquí.</h1><p></p></div><div className="hero-cta"><Btn onClick={()=>goto('search')} icon={<Ticket size={18}/>}>COMPRE SU PASAJE aquí <ArrowRight size={17}/></Btn><p>Busca una salida y reserva tu lugar.</p><p>Compra en línea, a tu ritmo.</p></div></section>
+        <div className="home-cards"><Card><div className="eyebrow">ENCOMIENDAS</div><h2>¿Dónde está tu envío?</h2><p>Consulta el estado con tu número de guía.</p><Btn variant="secondary" onClick={()=>goto('encomiendas')}>Rastree su envío aquí</Btn></Card><Card><div className="eyebrow">AYUDA PARA VIAJAR</div><h2>Guía de Compra de Pasaje</h2><p>Revisa la guía paso a paso antes de comenzar.</p><Btn variant="secondary" onClick={()=>setModal('guide')} icon={<FileText size={16}/>}>¿Cómo realizar la compra de un pasaje?</Btn></Card></div>
         <section className="steps-preview"><h3>Así de simple</h3><div>{['Busca tu salida','Elige tu asiento','Completa tus datos','Pago y comprobante'].map((x,i)=><span key={x}><b>{i+1}</b>{x}</span>)}</div></section>
         <p className="academic-note">Prototipo académico IHC: los pagos, reservas y comprobantes son simulados; no constituyen un servicio oficial de venta.</p>
       </>}
 
       {page==='encomiendas'&&<><Heading title="Consulta de encomiendas" subtitle="Acceso visual preparado para la integración con el módulo original de rastreo." crumbs="Encomiendas"/><div className="single-column"><Card title="Rastrea tu envío"><div className="field"><label htmlFor="tracking">Número de guía <Required/></label><input id="tracking" value={tracking} onChange={e=>{setTracking(e.target.value);setShowTracking(false)}} placeholder="Ingresa el número de guía"/></div><Btn onClick={()=>setShowTracking(true)} disabled={!tracking.trim()}>Consultar estado</Btn>{showTracking&&<div className="alert info"><Info size={17}/><span>El seguimiento requiere conectar el módulo original de encomiendas. Este prototipo no inventa resultados de envíos.</span></div>}</Card><Btn variant="quiet" onClick={goHome}><ArrowLeft size={16}/> Volver al inicio</Btn></div></>}
 
-      {page==='search'&&<><Heading title="Busca tu próxima salida" subtitle="Elige dónde y cuándo viajar. Luego podrás seleccionar tus asientos." crumbs="Buscar Pasaje"/><Stepper page={page}/><div className="page-grid"><Card title="Datos del viaje"><p className="muted small panel-note">Todos los campos son obligatorios.</p><SearchFields search={search} updateSearch={updateSearch}/>{searchError&&<div className="alert error">{errorIcon}{searchError}</div>}<div className="form-actions"><div className="muted small">Después de buscar podrás comparar horarios y servicios.</div><Btn onClick={submitSearch} disabled={!validSearch}>Buscar viajes <ArrowRight size={17}/></Btn></div></Card>
+      {page==='search'&&<><Heading title="Busca tu próxima salida" subtitle="Elige dónde y cuándo viajar. Luego podrás seleccionar tus asientos." crumbs="Buscar Pasaje"/><Stepper page={page}/><div className="page-grid">
+<Card
+    title="Datos del viaje"
+    action={
+        <Btn
+            variant="secondary"
+            className="bot-demo-btn"
+            onClick={simulateBot}
+            icon={<ShieldAlert size={15}/>}
+        >
+            Simular bot
+        </Btn>
+    }
+><p className="muted small panel-note">Todos los campos son obligatorios.</p><SearchFields search={search} updateSearch={updateSearch}/>{searchError&&<div className="alert error">{errorIcon}{searchError}</div>}<div className="form-actions"><div className="muted small">Después de buscar podrás comparar horarios y servicios.</div><Btn onClick={submitSearch} disabled={!validSearch}>Buscar viajes <ArrowRight size={17}/></Btn></div></Card>
       <aside><Card title="¿A dónde quieres ir?"><p>Busca tu ciudad dentro de los departamentos de Bolivia:</p><div className="city-chips">{cities.map(c=><span key={c}>{c}</span>)}</div><hr/><h4>Antes de buscar</h4><p>Revisa que origen, destino y fecha estén correctos. Los horarios disponibles aparecerán en el siguiente paso.</p></Card></aside></div></>}
 
       {['results','no-results'].includes(page)&&<><Heading title={page==='results'?'Selecciona tu salida':'Sin resultados'} subtitle={page==='results'?'Compara horarios y servicios. El precio se muestra por pasajero.':'Prueba otra fecha o cambia las ciudades para encontrar una salida.'} crumbs="Buscar Pasaje"/><Stepper page={page}/>
@@ -296,7 +592,9 @@ export default function App(){
     <footer className="footer"><div><b>Trans Copacabana</b><span>Prototipo académico IHC · Sin relación con ventas oficiales</span></div><div><button onClick={()=>setModal('guide')}>Ayuda</button><span>/</span><button onClick={()=>setModal('terms')}>Términos y condiciones</button><span>/</span><button onClick={()=>setModal('contact')}>Contacto</button></div></footer>
 
     {modal==='guide'&&<Modal title="Guía de compra de pasajes" onClose={()=>setModal(null)}><p className="muted">Revisa esta guía paso a paso antes de comenzar la compra.</p><div className="pdf-viewer"><iframe src="/guia-compra.pdf#toolbar=1" title="Guía de compra de pasajes en PDF"/></div><div className="modal-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Cerrar</Btn><a className="btn btn-outline" href="/guia-compra.pdf" download="guia-compra-trans-copacabana.pdf"><Download size={16}/> Descargar PDF</a><Btn onClick={()=>{setModal(null);goto('search')}}>Comenzar compra <ArrowRight size={16}/></Btn></div></Modal>}
-    {modal==='bot'&&<Modal title="Verificación por actividad sospechosa" onClose={()=>setModal(null)}><p>Detectamos varias búsquedas en poco tiempo. Para continuar, verifica que eres una persona real.</p><div className="field"><label>Correo electrónico <Required/></label><div className="inline-field"><input placeholder="viajero@ejemplo.com" value={botEmail} type="email" onChange={e=>setBotEmail(e.target.value)}/><Btn variant="secondary" onClick={()=>{if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(botEmail)){setBotError('Introduce un correo con formato válido.');return}setOtp(String(Math.floor(100000+Math.random()*900000)));setBotError('')}}>Enviar código</Btn></div><small>Demostración: no se enviará ningún correo electrónico real.</small></div>{otp&&<div className="alert info"><Mail size={19}/> Código de PRUEBA generado: <b>{otp}</b>. (Se muestra aquí porque esta versión no tiene servidor de correo).</div>}<div className="field"><label>Código de verificación <Required/></label><input inputMode="numeric" maxLength={6} value={otpTyped} onChange={e=>setOtpTyped(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Ingresa el código de 6 dígitos"/></div>{botError&&<div className="alert error">{botError}</div>}<div className="modal-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Cancelar</Btn><Btn onClick={verifyBot} disabled={!otp||otpTyped.length!==6}>Verificar</Btn></div></Modal>}
+    {modal==='bot'&&<Modal title="Verificación por actividad sospechosa" onClose={()=>setModal(null)}><p>Detectamos un patrón de actividad inusual.
+    Por tu seguridad, verifica que eres una
+    persona real para continuar con la búsqueda.</p><div className="field"><label>Correo electrónico <Required/></label><div className="inline-field"><input placeholder="viajero@ejemplo.com" value={botEmail} type="email" onChange={e=>setBotEmail(e.target.value)}/><Btn variant="secondary" onClick={()=>{if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(botEmail)){setBotError('Introduce un correo con formato válido.');return}setOtp(String(Math.floor(100000+Math.random()*900000)));setBotError('')}}>Enviar código</Btn></div><small>Demostración: no se enviará ningún correo electrónico real.</small></div>{otp&&<div className="alert info"><Mail size={19}/> Código de PRUEBA generado: <b>{otp}</b>. (Se muestra aquí porque esta versión no tiene servidor de correo).</div>}<div className="field"><label>Código de verificación <Required/></label><input inputMode="numeric" maxLength={6} value={otpTyped} onChange={e=>setOtpTyped(e.target.value.replace(/\D/g,'').slice(0,6))} placeholder="Ingresa el código de 6 dígitos"/></div>{botError&&<div className="alert error">{botError}</div>}<div className="modal-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Cancelar</Btn><Btn onClick={verifyBot} disabled={!otp||otpTyped.length!==6}>Verificar</Btn></div></Modal>}
     {modal==='seat'&&<Modal title="Asiento no disponible" onClose={()=>setModal(null)}><p>Lo sentimos, el asiento {visibleSeatNumber(conflictSeat)} fue ocupado antes de confirmar tu selección.</p><div className="highlight-box"><b>Asiento {visibleSeatNumber(conflictSeat)} · {seatFloor(conflictSeat)}</b><p>{trip?.origin} → {trip?.destination} · {trip?.date} · {trip?.time}</p></div><p>Selecciona otro asiento disponible para continuar. Tu viaje y la cantidad de pasajeros se conservan.</p><div className="modal-actions"><Btn variant="secondary" onClick={()=>{setModal(null);releaseHold(ownerId);setHoldUntil(0);goto('results')}}>Volver a las salidas</Btn><Btn onClick={()=>{setModal(null);releaseHold(ownerId);setHoldUntil(0);setSeats(v=>v.filter(s=>s!==conflictSeat));goto('seats')}}>Elegir otro asiento</Btn></div></Modal>}
     {modal==='prepay'&&<Modal title="¿Estás seguro de que quieres continuar al pago?" onClose={()=>setModal(null)}><p>Revisa tu información antes de pasar a pagar.</p>{people.map((p,i)=><div className="highlight-box" key={i}><b>{p.name} · {trip.busType} · Asiento {visibleSeatNumber(seats[i])}</b><p>{trip.origin} → {trip.destination} · {formatDate(trip.date)} · {trip.time}</p></div>)}<p>Al seleccionar continuar se generará una reserva ficticia temporal durante <b>30 minutos</b>. Si no se confirma el pago de demostración en ese tiempo, la selección se liberará.</p><div className="modal-actions"><Btn variant="secondary" onClick={()=>setModal(null)}>Volver al resumen</Btn><Btn onClick={confirmPrepay}>Continuar al pago</Btn></div></Modal>}
     {modal==='terms'&&<Modal title="Términos y condiciones del prototipo" onClose={()=>setModal(null)}><p>Este es un software educativo de simulación. Los destinos, horarios, tarifas, asientos, encomiendas y pagos no constituyen información comercial oficial. Las reservas se guardan solo en el navegador local.</p><p>No ingreses datos personales o bancarios reales.</p><div className="modal-actions"><Btn onClick={()=>setModal(null)}>Cerrar</Btn></div></Modal>}
