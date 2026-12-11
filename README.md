@@ -1,5 +1,22 @@
 # Trans Copacabana — Rediseño IHC (React + Vite)
+ 
+## 🚀 PROBAR EL SOFTWARE EN LÍNEA
 
+### 🌐 Acceso al prototipo interactivo
+
+**Haz clic en el siguiente enlace para ingresar y realizar las pruebas del sistema:**
+
+### 👉 [INGRESAR AL SOFTWARE TRANS COPACABANA](https://trans-copacabana-a4c36.web.app/)
+
+**Enlace directo:** https://trans-copacabana-a4c36.web.app/
+
+Este proyecto académico permite simular el proceso completo de compra de pasajes de Trans Copacabana, desde la búsqueda de viajes y selección de asientos hasta el registro de pasajeros y la confirmación de compra.
+
+### 📸 Vista previa del sistema
+
+![Vista previa del sistema Trans Copacabana](docs/vista-previa.png)
+
+---
 **Proyecto académico de demostración, no oficial.** Reproduce el flujo de compra de pasajes según 19 mockups de Figma y las descripciones del proyecto IHC. La interfaz es responsive (computadora, tablet y celular).
 
 ## Cómo ejecutarlo en Windows
