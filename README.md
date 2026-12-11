@@ -1,8 +1,8 @@
-# Trans Copacabana — Rediseño IHC (React + Vite)
+# Trans Copacabana
  
-## 🚀 PROBAR EL SOFTWARE EN LÍNEA
+##  PROBAR EL SOFTWARE EN LÍNEA
 
-### 🌐 Acceso al prototipo interactivo
+### Acceso al prototipo interactivo
 
 **Haz clic en el siguiente enlace para ingresar y realizar las pruebas del sistema:**
 
