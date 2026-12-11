@@ -14,7 +14,7 @@ Este proyecto académico permite simular el proceso completo de compra de pasaje
 
 ### 📸 Vista previa del sistema
 
-![Vista previa del sistema Trans Copacabana](docs/vista-previa.png)
+![Vista previa del sistema Trans Copacabana](docs/vista-previa.PNG)
 
 ---
 **Proyecto académico de demostración, no oficial.** Reproduce el flujo de compra de pasajes según 19 mockups de Figma y las descripciones del proyecto IHC. La interfaz es responsive (computadora, tablet y celular).
