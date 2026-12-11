@@ -8,7 +8,7 @@
 
 **Enlace directo:** https://trans-copacabana-a4c36.web.app/
 
-Este es el Proyecto académico realizado para la materia de Interacción Humano Computador sobre proceso completo de compra de pasajes de la Empresa Trans Copacabana, desde la búsqueda de viajes, selección de asiENTOS, registro de pasajeros y confirmación de compra, cumpliendo las leyes, principios y requisitos de diseño para Interfaces de Usuario.
+Este es el Proyecto académico realizado para la materia de Interacción Humano Computador sobre proceso de compra de pasajes de la Empresa Trans Copacabana, desde la búsqueda de viajes, selección de asientos, registro de pasajeros y confirmación de compra, cumpliendo las leyes, principios y requisitos de diseño para Interfaces de Usuario.
 
 ### 📸 Vista previa del sistema
 
